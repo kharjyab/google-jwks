@@ -1,0 +1,39 @@
+name: Refresh Google signing keys
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch and validate Google's keys
+        run: ./scripts/refresh.sh certs.json
+
+      - name: Publish when changed, and keep the schedule alive
+        run: |
+          if git diff --quiet -- certs.json; then
+            age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+            if (( age < 20 * 86400 )); then
+              echo "Keys unchanged."
+              exit 0
+            fi
+            date -u +%F > checked-at.txt
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add certs.json checked-at.txt 2>/dev/null || git add certs.json
+          git commit -m "Refresh Google signing keys"
+          git push
